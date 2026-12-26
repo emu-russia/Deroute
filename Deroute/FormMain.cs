@@ -10,7 +10,9 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.IO;
 using System.IO.Compression;
+using System.Xml.Serialization;
 using System.Text.RegularExpressions;
+using DerouteSharp.Agent;
 
 //
 // Nothing to comment here. Everything is self-explanatory (GUI stubs)
@@ -36,7 +38,6 @@ namespace DerouteSharp
 		public FormMain()
 		{
 			InitializeComponent();
-			this.FormClosing += FormMain_FormClosing;
 		}
 
 		private void Form1_Load(object sender, EventArgs e)
@@ -77,9 +78,7 @@ namespace DerouteSharp
 			savedText = Text;
 			Console.WriteLine(savedText);
 
-			var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-			FormSettings.LoadSettings(entityBox1, collabMcpSettings);
-			collabMcpSettings.Save();
+			FormSettings.LoadSettings(entityBox1);
 
 			PopulateTree();
 
@@ -87,18 +86,12 @@ namespace DerouteSharp
 			
 			sim = new DerouteSim(entityBox1);
 
-            InitializeCollab();
-        }
+			InitializeAgentFeature();
+		}
 
 		private void exitToolStripMenuItem_Click(object sender, EventArgs e)
 		{
 			Close();
-		}
-
-		private void FormMain_FormClosing(object sender, FormClosingEventArgs e)
-		{
-			var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-			FormSettings.SaveSettings(entityBox1, collabMcpSettings);
 		}
 
 		private void aboutToolStripMenuItem_Click(object sender, EventArgs e)
@@ -179,6 +172,28 @@ namespace DerouteSharp
 
 		private void EntityBox1_OnSelectionBox(object sender, PointF orig, PointF sizef, EventArgs e)
 		{
+			if (agentAreaPicker != null)
+			{
+				if (sizef.X < 0.5f || sizef.Y < 0.5f)
+					return;
+
+				FormAgentQueue target = agentAreaPicker;
+				agentAreaPicker = null;
+				entityBox1.Cursor = Cursors.Default;
+
+				if (!target.IsDisposed)
+				{
+					target.SetPickedArea(new AgentArea
+					{
+						X = orig.X,
+						Y = orig.Y,
+						Width = sizef.X,
+						Height = sizef.Y,
+					});
+				}
+				return;
+			}
+
 			if (addCellFromSelectionToolStripMenuItem.Checked)
 			{
 				addCellFromSelectionToolStripMenuItem.Checked = false;
@@ -293,8 +308,6 @@ namespace DerouteSharp
 				var filename = openFileDialog2.FileName;
 				Text = savedText + " - " + filename;
 
-				var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-
 				if (Path.GetExtension(filename).ToLower() == ".xmlz")
 				{
 					string temp_xml_dir = GetTemporaryDirectory();
@@ -305,8 +318,7 @@ namespace DerouteSharp
 					{
 						if (file.FullName.Contains("deroute_settings.xml"))
 						{
-							FormSettings.LoadSettingsFromFile(file.FullName, entityBox1, collabMcpSettings);
-							collabMcpSettings.Save();
+							FormSettings.LoadSettingsFromFile(file.FullName, entityBox1);
 							file.Delete();
 							continue;
 						}
@@ -347,16 +359,13 @@ namespace DerouteSharp
 				var filename = saveFileDialog2.FileName;
 				Text = savedText + " - " + filename;
 
-				var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-				collabMcpSettings.Save();
-
 				if (Path.GetExtension(filename).ToLower() == ".xmlz")
 				{
 					string temp_xml_dir = GetTemporaryDirectory();
 					string temp_xml_filename = temp_xml_dir + "/" + Path.GetFileNameWithoutExtension(filename) + ".xml";
 					entityBox1.Serialize(temp_xml_filename);
 					string temp_settings_filename = temp_xml_dir + "/deroute_settings.xml";
-					FormSettings.SaveSettingsToFile(temp_settings_filename, entityBox1, collabMcpSettings);
+					FormSettings.SaveSettingsToFile(temp_settings_filename, entityBox1);
 					if (File.Exists(filename))
 					{
 						File.Delete(filename);
@@ -881,7 +890,7 @@ namespace DerouteSharp
 
 		private void settingsToolStripMenuItem_Click(object sender, EventArgs e)
 		{
-			FormSettings settings = new FormSettings(entityBox1, _collabSettings);
+			FormSettings settings = new FormSettings(entityBox1);
 
 			settings.FormClosed += Settings_FormClosed;
 			settings.ShowDialog();
@@ -893,25 +902,7 @@ namespace DerouteSharp
 
 			if (settings.DialogResult == DialogResult.OK)
 			{
-				var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-				FormSettings.SaveSettings(entityBox1, collabMcpSettings);
 				entityBox1.Invalidate();
-
-				// Reflect the new CollabMCP settings without connecting automatically —
-				// the user connects manually via the status-bar menu.
-				if (_collabClient != null)
-				{
-					if (_collabSettings.Enabled && !string.IsNullOrEmpty(_collabSettings.ApiKey))
-					{
-						UpdateCollabStatus("Ready", _collabUserCount);
-					}
-					else
-					{
-						if (_collabSettings.Enabled)
-							SetStatusMessage("CollabMCP is enabled, but no API key is set — enter it in Settings -> CollabMCP.");
-						UpdateCollabStatus("Disabled", 0);
-					}
-				}
 			}
 		}
 
@@ -919,9 +910,7 @@ namespace DerouteSharp
 		{
 			if (openFileDialog3.ShowDialog() == DialogResult.OK)
 			{
-				var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-				FormSettings.LoadSettingsFromFile(openFileDialog3.FileName, entityBox1, collabMcpSettings);
-				collabMcpSettings.Save();
+				FormSettings.LoadSettingsFromFile(openFileDialog3.FileName, entityBox1);
 			}
 		}
 
@@ -929,9 +918,7 @@ namespace DerouteSharp
 		{
 			if (saveFileDialog4.ShowDialog() == DialogResult.OK)
 			{
-				var collabMcpSettings = new FormSettings.CollabMcpSettings(_collabSettings);
-				collabMcpSettings.Save();
-				FormSettings.SaveSettingsToFile(saveFileDialog4.FileName, entityBox1, collabMcpSettings);
+				FormSettings.SaveSettingsToFile(saveFileDialog4.FileName, entityBox1);
 			}
 		}
 
@@ -1640,7 +1627,6 @@ namespace DerouteSharp
 		}
 
 		#endregion "Layers"
-
 	}       // Form1
 
 

@@ -23,3 +23,7 @@ Deroute operates in two coordinate systems:
 ## Output
 
 The collection of entities can be saved and loaded in XML format.
+
+## Agents
+
+Deroute includes a local task queue and journal for external agents. Tasks are entered in **Agents → Task queue & journal...**; an agent checks the queue over a password-protected loopback HTTP API, changes entities and views the loaded image. See [Agent/README.md](Agent/README.md) for the API reference and [Agent/HarnessPrompt.md](Agent/HarnessPrompt.md) for a ready-to-use harness prompt.
