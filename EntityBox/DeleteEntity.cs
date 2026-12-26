@@ -6,6 +6,10 @@ namespace System.Windows.Forms
 {
 	public partial class EntityBox : Control
 	{
+		// Optimization: batch removals (DeleteGarbage over hundreds of thousands
+		// of entities) must not fire OnEntityCountChanged per entity - each event
+		// triggers a full tree rebuild in FormMain (seconds of UI freeze each).
+		private bool suppressCountEvents = false;
 
 		public void DeleteAllEntites()
 		{
@@ -100,13 +104,19 @@ namespace System.Windows.Forms
 
 			if (pendingDelete.Count > 0)
 			{
-				foreach (Entity entity in pendingDelete)
+				suppressCountEvents = true;
+				try
 				{
-					RemoveEntity(entity);
+					foreach (Entity entity in pendingDelete)
+					{
+						RemoveEntity(entity);
+					}
 				}
+				finally { suppressCountEvents = false; }
 
 				SetDestinationNode(root);
 				Invalidate();
+				OnEntityCountChanged?.Invoke(this, EventArgs.Empty);
 			}
 		}
 
@@ -138,13 +148,19 @@ namespace System.Windows.Forms
 
 			if (pendingDelete.Count > 0)
 			{
-				foreach (Entity entity in pendingDelete)
+				suppressCountEvents = true;
+				try
 				{
-					RemoveEntity(entity);
+					foreach (Entity entity in pendingDelete)
+					{
+						RemoveEntity(entity);
+					}
 				}
+				finally { suppressCountEvents = false; }
 
 				SetDestinationNode(root);
 				Invalidate();
+				OnEntityCountChanged?.Invoke(this, EventArgs.Empty);
 			}
 		}
 
@@ -154,7 +170,8 @@ namespace System.Windows.Forms
 
 			OnEntityRemove?.Invoke(this, entity, EventArgs.Empty);
 
-			OnEntityCountChanged?.Invoke(this, EventArgs.Empty);
+			if (!suppressCountEvents)
+				OnEntityCountChanged?.Invoke(this, EventArgs.Empty);
 		}
 
 	}

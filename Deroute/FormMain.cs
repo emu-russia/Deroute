@@ -69,6 +69,25 @@ namespace DerouteSharp
 
 			backgroundWorkerTimeSpent.RunWorkerAsync();
 
+			// Command line loading: DerouteSharp.exe [image] [entities.xml|.xmlz]
+			foreach (string cliArg in Environment.GetCommandLineArgs().Skip(1))
+			{
+				string ext = System.IO.Path.GetExtension(cliArg).ToLower();
+				string full = System.IO.Path.GetFullPath(cliArg);
+				if (!System.IO.File.Exists(full))
+					continue;
+				if (ext == ".xmlz" || ext == ".xml")
+				{
+					LoadEntitiesFile(full);
+				}
+				else if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp" || ext == ".tif" || ext == ".tiff")
+				{
+					abort_image_loading = false;
+					imageLoadSourceFilename = full;
+					backgroundWorkerImageLoad.RunWorkerAsync();
+				}
+			}
+
 			FormAbout about = new FormAbout();
 			var ver = about.GetVersion();
 			var groups = Regex.Match(ver, @"[\d]\.[\d]");
@@ -151,7 +170,19 @@ namespace DerouteSharp
 
 			if (checkBoxLiveUpdate.Checked)
 			{
-				PopulateTree();
+				// Optimization: the tilemap image load fires this event many times
+				// without changing the entities - skip the tree rebuild then.
+				int totalEntities = entityBox.GetViasCount() + entityBox.GetWireCount() + entityBox.GetCellCount();
+				if (totalEntities == lastTreeEntities && (DateTime.Now - lastTreeBuild).TotalMilliseconds < 500)
+				{
+					// tree rebuild skipped: entity count unchanged
+				}
+				else
+				{
+					lastTreeEntities = totalEntities;
+					lastTreeBuild = DateTime.Now;
+					PopulateTree();
+				}
 			}
 		}
 
@@ -307,34 +338,38 @@ namespace DerouteSharp
 			{
 				var filename = openFileDialog2.FileName;
 				Text = savedText + " - " + filename;
+				LoadEntitiesFile(filename);
+			}
+		}
 
-				if (Path.GetExtension(filename).ToLower() == ".xmlz")
+		private void LoadEntitiesFile(string filename)
+		{
+			if (Path.GetExtension(filename).ToLower() == ".xmlz")
+			{
+				string temp_xml_dir = GetTemporaryDirectory();
+				ZipFile.ExtractToDirectory(filename, temp_xml_dir);
+				DirectoryInfo di = new DirectoryInfo(temp_xml_dir);
+				bool first = true;
+				foreach (FileInfo file in di.GetFiles())
 				{
-					string temp_xml_dir = GetTemporaryDirectory();
-					ZipFile.ExtractToDirectory(filename, temp_xml_dir);
-					DirectoryInfo di = new DirectoryInfo(temp_xml_dir);
-					bool first = true;
-					foreach (FileInfo file in di.GetFiles())
+					if (file.FullName.Contains("deroute_settings.xml"))
 					{
-						if (file.FullName.Contains("deroute_settings.xml"))
-						{
-							FormSettings.LoadSettingsFromFile(file.FullName, entityBox1);
-							file.Delete();
-							continue;
-						}
-						if (first)
-						{
-							entityBox1.Unserialize(file.FullName, true);
-							first = false;
-						}
+						FormSettings.LoadSettingsFromFile(file.FullName, entityBox1);
 						file.Delete();
+						continue;
 					}
-					Directory.Delete(temp_xml_dir);
+					if (first)
+					{
+						entityBox1.Unserialize(file.FullName, true);
+						first = false;
+					}
+					file.Delete();
 				}
-				else
-				{
-					entityBox1.Unserialize(filename, true);
-				}
+				Directory.Delete(temp_xml_dir);
+			}
+			else
+			{
+				entityBox1.Unserialize(filename, true);
 			}
 		}
 
@@ -926,6 +961,11 @@ namespace DerouteSharp
 		#region "Hierarchy"
 
 		TreeNode prevNode = null;
+		// Optimization: avoid rebuilding the entity tree on every count event -
+		// the tilemap image load fires it dozens of times without entity changes.
+		private int lastTreeEntities = -1;
+		private DateTime lastTreeBuild = DateTime.MinValue;
+		private System.Collections.Generic.HashSet<Entity> populateExpandedSet;
 
 		private void PopulateTree()
 		{
@@ -936,6 +976,8 @@ namespace DerouteSharp
 
 			bool firstTime = myTreeView1.Nodes.Count == 0;
 			List<Tuple<Entity, bool>> expandedList = firstTime ? new List<Tuple<Entity, bool>>() : GetTreeAsList(true);
+			populateExpandedSet = new System.Collections.Generic.HashSet<Entity>(
+				expandedList.Where(t => t.Item2).Select(t => t.Item1));
 
 			myTreeView1.Nodes.Clear();
 
@@ -966,6 +1008,15 @@ namespace DerouteSharp
 
 			nodeParent.Nodes.Add(node);
 
+			// Optimization: do not descend into huge containers (a Layer with the
+			// whole-chip markup has hundreds of thousands of children - building
+			// TreeNodes for all of them freezes the UI); show the count instead.
+			if (parent.Children.Count > 2000)
+			{
+				node.Text += " [" + parent.Children.Count + "]";
+				return;
+			}
+
 			foreach (var entity in parent.Children)
 			{
 				PopulateTreeRecursive(entity, node, expandedList);
@@ -973,7 +1024,7 @@ namespace DerouteSharp
 
 			// The tuple list contains Entity, which was previously associated with a TreeNode, and the TreeNode itself has been expanded.
 
-			bool expanded = expandedList.Any(e => e.Item1 == parent && e.Item2);
+			bool expanded = populateExpandedSet.Contains(parent);
 
 			if (expanded)
 			{
