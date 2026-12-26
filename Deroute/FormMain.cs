@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -12,6 +12,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Xml.Serialization;
 using System.Text.RegularExpressions;
+using DerouteSharp.Agent;
 
 //
 // Nothing to comment here. Everything is self-explanatory (GUI stubs)
@@ -84,6 +85,8 @@ namespace DerouteSharp
 			entityBox1.Focus();
 			
 			sim = new DerouteSim(entityBox1);
+
+			InitializeAgentFeature();
 		}
 
 		private void exitToolStripMenuItem_Click(object sender, EventArgs e)
@@ -169,6 +172,28 @@ namespace DerouteSharp
 
 		private void EntityBox1_OnSelectionBox(object sender, PointF orig, PointF sizef, EventArgs e)
 		{
+			if (agentAreaPicker != null)
+			{
+				if (sizef.X < 0.5f || sizef.Y < 0.5f)
+					return;
+
+				FormAgentQueue target = agentAreaPicker;
+				agentAreaPicker = null;
+				entityBox1.Cursor = Cursors.Default;
+
+				if (!target.IsDisposed)
+				{
+					target.SetPickedArea(new AgentArea
+					{
+						X = orig.X,
+						Y = orig.Y,
+						Width = sizef.X,
+						Height = sizef.Y,
+					});
+				}
+				return;
+			}
+
 			if (addCellFromSelectionToolStripMenuItem.Checked)
 			{
 				addCellFromSelectionToolStripMenuItem.Checked = false;

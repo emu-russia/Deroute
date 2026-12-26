@@ -502,6 +502,74 @@ namespace System.Windows.Forms
 			Invalidate();
 		}
 
+		/// <summary>
+		/// Returns true if an image is loaded (either as a regular bitmap or as a tilemap).
+		/// </summary>
+		public bool HasLoadedImage
+		{
+			get
+			{
+				if (tilemap_image && tilemap.Count > 0)
+					return true;
+				return _imageOrig != null;
+			}
+		}
+
+		/// <summary>
+		/// Returns the size of the loaded image without constructing a full bitmap copy.
+		/// Takes into account which image storage (tilemap or single bitmap) is currently active.
+		/// </summary>
+		public Size GetLoadedImageSize()
+		{
+			if (tilemap_image && tilemap.Count > 0)
+			{
+				int width = 0;
+				int height = 0;
+				foreach (Tile tile in tilemap)
+				{
+					width = Math.Max(width, tile.ofsx + tile.width);
+					height = Math.Max(height, tile.ofsy + tile.height);
+				}
+				return new Size(width, height);
+			}
+
+			if (_imageOrig != null)
+				return _imageOrig.Size;
+
+			return Size.Empty;
+		}
+
+		/// <summary>
+		/// Returns an independent bitmap copy of the loaded image. Works for both the normal
+		/// bitmap and the optimized tilemap loading mode. Returns null when no image is loaded.
+		/// </summary>
+		public Bitmap GetLoadedImageCopy()
+		{
+			if (tilemap_image && tilemap.Count > 0)
+			{
+				Size tilemapSize = GetLoadedImageSize();
+				if (tilemapSize.Width <= 0 || tilemapSize.Height <= 0)
+					return null;
+
+				Bitmap result = new Bitmap(tilemapSize.Width, tilemapSize.Height, PixelFormat.Format32bppArgb);
+				using (Graphics g = Graphics.FromImage(result))
+				{
+					g.Clear(Color.Transparent);
+					foreach (Tile tile in tilemap)
+					{
+						if (tile.img != null)
+							g.DrawImageUnscaled(tile.img, tile.ofsx, tile.ofsy);
+					}
+				}
+				return result;
+			}
+
+			if (_imageOrig != null)
+				return new Bitmap(_imageOrig);
+
+			return null;
+		}
+
 		static Bitmap CloneBitmapPart(Bitmap source, int offsetX, int offsetY, int width, int height, bool grayscale_mode)
 		{
 			if (source == null)
